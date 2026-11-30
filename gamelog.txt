@@ -1,0 +1,22 @@
+Command: loadmap
+Command's Effect: Error: 'loadmap' needs an argument (a map file).
+Command: loadmap C:\Users\atais\projects\Comp345Project\Map\Assets\europass\europass_pic.png
+Game Engine New State: map loaded
+Command's Effect: Accepted. Game state is now [map loaded].
+Command: validatemap
+Game Engine New State: map validated
+Command's Effect: Accepted. Game state is now [map validated].
+Command: addplayer Bob
+Game Engine New State: players added
+Command's Effect: Accepted. Game state is now [players added].
+Command: gamestart
+Game Engine New State: assign reinforcement
+Command's Effect: Accepted. Game state is now [assign reinforcement].
+Game Engine New State: issue orders
+Game Engine New State: execute orders
+Game Engine New State: win
+Command: quit
+Game Engine New State: exit
+Command's Effect: Accepted. Game state is now [exit].
+Command: clera
+Command's Effect: Error: 'clera' is not a known command.
