@@ -137,6 +137,18 @@ string BenevolentPlayerStrategy::getStrategyName() const { return "Benevolent"; 
 
 // ---------------- NeutralPlayerStrategy ----------------
 
+// Check ownership because a copied Player can share territory references.
+static vector<Territory*> ownedTerritories(const Player* player) {
+    vector<Territory*> result;
+    if (!player) return result;
+    for (Territory* territory : player->getTerritories()) {
+        if (territory && territory->getOwner() == player) {
+            result.push_back(territory);
+        }
+    }
+    return result;
+}
+
 NeutralPlayerStrategy::NeutralPlayerStrategy() : PlayerStrategy() {}
 
 NeutralPlayerStrategy::NeutralPlayerStrategy(Player* player) : PlayerStrategy(player) {}
@@ -151,25 +163,25 @@ NeutralPlayerStrategy& NeutralPlayerStrategy::operator=(const NeutralPlayerStrat
 NeutralPlayerStrategy::~NeutralPlayerStrategy() {}
 
 // Never issues an order.
-bool NeutralPlayerStrategy::issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder) {
+bool NeutralPlayerStrategy::issueOrder(Deck*, int&, int&) {
     return false;
 }
 
 // Never attacks.
 vector<Territory*> NeutralPlayerStrategy::toAttack() {
-    vector<Territory*> result;
-    return result;
+    return {};
 }
 
 // Owned territories.
 vector<Territory*> NeutralPlayerStrategy::toDefend() {
-    vector<Territory*> result;
-    return result;
+    return ownedTerritories(p);
 }
 
 string NeutralPlayerStrategy::getStrategyName() const { return "Neutral"; }
 
 // ---------------- CheaterPlayerStrategy ----------------
+
+#include <algorithm>
 
 CheaterPlayerStrategy::CheaterPlayerStrategy() : PlayerStrategy() {}
 
@@ -185,20 +197,32 @@ CheaterPlayerStrategy& CheaterPlayerStrategy::operator=(const CheaterPlayerStrat
 CheaterPlayerStrategy::~CheaterPlayerStrategy() {}
 
 // Takes over every adjacent enemy territory once per turn.
-bool CheaterPlayerStrategy::issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder) {
+bool CheaterPlayerStrategy::issueOrder(Deck*, int&, int&) {
+    // Collect targets before any capture can expand the border.
+    const auto targets = toAttack();
+    for (Territory* target : targets) {
+        p->addTerritory(target);
+    }
     return false;
 }
 
-// All enemy territories adjacent to owned territories.
+// List each non-owned neighbour once, even if it borders several territories.
 vector<Territory*> CheaterPlayerStrategy::toAttack() {
     vector<Territory*> result;
+    for (Territory* territory : toDefend()) {
+        for (Territory* neighbour : territory->getNeighbours()) {
+            if (neighbour && neighbour->getOwner() != p &&
+                std::find(result.begin(), result.end(), neighbour) == result.end()) {
+                result.push_back(neighbour);
+            }
+        }
+    }
     return result;
 }
 
 // Owned territories.
 vector<Territory*> CheaterPlayerStrategy::toDefend() {
-    vector<Territory*> result;
-    return result;
+    return ownedTerritories(p);
 }
 
 string CheaterPlayerStrategy::getStrategyName() const { return "Cheater"; }
