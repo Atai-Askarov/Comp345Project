@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 
-
 #include "../Logger/LoggingObserver.h"
 #include "../CommandProcessing/CommandProcessing.h"
 #include "../Map/Map.h"
@@ -20,16 +19,17 @@ class State;
  * points to the State that is reached when the command is accepted.
  * The target State is not owned by the Transition (it is owned by the GameEngine).
  */
-class Transition {
+class Transition
+{
 public:
     /** Creates a transition labelled with 'command' that leads to 'target'. */
-    Transition(const std::string& command, State* target);
+    Transition(const std::string &command, State *target);
 
     /** Copy constructor. The copy points to the same (non-owned) target state. */
-    Transition(const Transition& other);
+    Transition(const Transition &other);
 
     /** Assignment operator. The target state is shared, not duplicated. */
-    Transition& operator=(const Transition& other);
+    Transition &operator=(const Transition &other);
 
     /** Destructor. Does not delete the target state since it is not owned. */
     ~Transition();
@@ -38,36 +38,37 @@ public:
     std::string getCommand() const;
 
     /** Returns the state reached by this transition. */
-    State* getTarget() const;
+    State *getTarget() const;
 
     /** Redirects this transition to another target state. */
-    void setTarget(State* newTarget);
+    void setTarget(State *newTarget);
 
     /** Stream insertion: prints the command and the name of the target state. */
-    friend std::ostream& operator<<(std::ostream& out, const Transition& transition);
+    friend std::ostream &operator<<(std::ostream &out, const Transition &transition);
 
 private:
     std::string command; // Command typed by the user to take this edge
-    State* target;       // Destination state (not owned)
+    State *target;       // Destination state (not owned)
 };
 
 /**
  * A State represents one phase of the game. It owns the list of
  * outgoing transitions, which defines the commands that are valid in this phase.
  */
-class State {
+class State
+{
 public:
     /** Creates a state with the given name and no outgoing transitions. */
-    explicit State(const std::string& name);
+    explicit State(const std::string &name);
 
     /**
      * Copy constructor. Transitions are deep copied, but they keep pointing
      * at the original target states (GameEngine re-links them when it is copied).
      */
-    State(const State& other);
+    State(const State &other);
 
     /** Assignment operator. Deep copies the outgoing transitions. */
-    State& operator=(const State& other);
+    State &operator=(const State &other);
 
     /** Destructor. Deletes the outgoing transitions owned by this state. */
     ~State();
@@ -76,23 +77,23 @@ public:
     std::string getName() const;
 
     /** Adds an outgoing transition labelled 'command' leading to 'target'. */
-    void addTransition(const std::string& command, State* target);
+    void addTransition(const std::string &command, State *target);
 
     /** Returns the transition labelled 'command', or nullptr if there is none. */
-    Transition* findTransition(const std::string& command) const;
+    Transition *findTransition(const std::string &command) const;
 
     /** Returns all outgoing transitions of this state. */
-    const std::vector<Transition*>& getTransitions() const;
+    const std::vector<Transition *> &getTransitions() const;
 
     /** Returns true if the state has no outgoing transition (end of the game). */
     bool isTerminal() const;
 
     /** Stream insertion: prints the state name and its outgoing transitions. */
-    friend std::ostream& operator<<(std::ostream& out, const State& state);
+    friend std::ostream &operator<<(std::ostream &out, const State &state);
 
 private:
     std::string name;                      // Name of the game phase
-    std::vector<Transition*> transitions;  // Outgoing edges (owned)
+    std::vector<Transition *> transitions; // Outgoing edges (owned)
 
     /** Deletes every owned transition. */
     void clearTransitions();
@@ -105,21 +106,21 @@ private:
  * engine to the next state; any other command is rejected.
  */
 
-    // INHERITING FROM SUBJECT AND ILOGGABLE CLASSES FOR GAME LOGGING
-class GameEngine: public Subject, public ILoggable {
+// INHERITING FROM SUBJECT AND ILOGGABLE CLASSES FOR GAME LOGGING
+class GameEngine : public Subject, public ILoggable
+{
 public:
     /** Builds the state graph and places the engine in the "start" state. */
     GameEngine();
 
     // CONSTRUCTOR ACCEPTING COMMANDPROCESSOR
-    explicit GameEngine(CommandProcessor* processor);
-
+    explicit GameEngine(CommandProcessor *processor);
 
     /** Copy constructor. Deep copies the whole state graph and the current state. */
-    GameEngine(const GameEngine& other);
+    GameEngine(const GameEngine &other);
 
     /** Assignment operator. Deep copies the whole state graph and the current state. */
-    GameEngine& operator=(const GameEngine& other);
+    GameEngine &operator=(const GameEngine &other);
 
     /** Destructor. Deletes every state (and, through them, every transition). */
     ~GameEngine();
@@ -129,19 +130,16 @@ public:
      * case are ignored. Returns true and changes state if the command is valid
      * for the current state; otherwise prints an error and returns false.
      */
-    bool processCommand(const std::string& command);
-
+    bool processCommand(const std::string &command);
 
     /// TRANSITIONS STATE THAT NOTIFIES LOGOBSERVER
     // IMPLEMENTS STARTUP PHASE AND STRING IF STATE TRANSITIONS
-    void transition(State* newState);
+    void transition(State *newState);
     void startupPhase();
     std::string stringToLog() const override;
 
-
-
     /** Returns the current state. */
-    const State* getCurrentState() const;
+    const State *getCurrentState() const;
 
     /** Returns the name of the current state. */
     std::string getCurrentStateName() const;
@@ -152,68 +150,70 @@ public:
     /** Returns true once the game has reached its final state. */
     bool isFinished() const;
 
-
     // GETTERS AND SETTERS FOR THE STARTUP COMPONENTS
-    Map* getMap() const;
-    Deck* getDeck() const;
-    std::vector<Player*>* getPlayers() const;
-    CommandProcessor* getCommandProcessor() const;
-    void setCommandProcessor(CommandProcessor* processor);
+    Map *getMap() const;
+    Deck *getDeck() const;
+    std::vector<Player *> *getPlayers() const;
+    CommandProcessor *getCommandProcessor() const;
+    void setCommandProcessor(CommandProcessor *processor);
 
     // Part 3 takes explicit startup context; does not change startup ownership
     // or constructors. Players/Map/Deck remain owned by their original owners.
-    void reinforcementPhase(const Map& gameMap, const std::vector<Player*>& activePlayers);
-    void issueOrdersPhase(const std::vector<Player*>& activePlayers, Deck* gameDeck);
-    void executeOrdersPhase(const Map& gameMap, std::vector<Player*>& activePlayers);
-    void eliminatePlayers(const Map& gameMap, std::vector<Player*>& activePlayers);
-    Player* checkVictory(const Map& gameMap, const std::vector<Player*>& activePlayers);
-    void mainGameLoop(const Map& gameMap, std::vector<Player*>& activePlayers, Deck* gameDeck);
+    void reinforcementPhase(const Map &gameMap, const std::vector<Player *> &activePlayers);
+    void issueOrdersPhase(const std::vector<Player *> &activePlayers, Deck *gameDeck);
+    void executeOrdersPhase(const Map &gameMap, std::vector<Player *> &activePlayers);
+    void eliminatePlayers(const Map &gameMap, std::vector<Player *> &activePlayers);
+    Player *checkVictory(const Map &gameMap, const std::vector<Player *> &activePlayers);
 
+    // Update mainGameLoop signature to support a turn cap (-1 = unlimited)
+    void mainGameLoop(const Map &gameMap, std::vector<Player *> &activePlayers, Deck *gameDeck, int maxTurns = -1);
 
     /** Stream insertion: prints the current state and the whole state graph. */
-    friend std::ostream& operator<<(std::ostream& out, const GameEngine& engine);
+    friend std::ostream &operator<<(std::ostream &out, const GameEngine &engine);
 
 private:
-    std::vector<State*> states; // Every state of the game (owned)
-    State* currentState;        // State the game is currently in (not owned separately)
+    std::vector<State *> states; // Every state of the game (owned)
+    State *currentState;         // State the game is currently in (not owned separately)
+    std::string tournamentReport;
 
     // Select an existing phase state through the teammate's transition hook.
-    void enterPlayState(const std::string& name);
-
+    void enterPlayState(const std::string &name);
 
     // USER-DEFINED DATA MEMBERS ARE POINTERS
-    Map* map;
-    Deck* deck;
-    std::vector<Player*>* players;
-    CommandProcessor* commandProcessor;
+    Map *map;
+    Deck *deck;
+    std::vector<Player *> *players;
+    CommandProcessor *commandProcessor;
     bool ownsCommandProcessor;
-
-
 
     /** Creates the states and transitions of the assignment's state diagram. */
     void buildStateGraph();
 
     /** Creates a state, stores it in the engine and returns it. */
-    State* addState(const std::string& name);
+    State *addState(const std::string &name);
 
     /** Deep copies the graph of 'other' into this (empty) engine. */
-    void copyFrom(const GameEngine& other);
+    void copyFrom(const GameEngine &other);
 
     /** Deletes all states and resets the current state. */
     void clear();
 
-
-// HELPER METHODS TO HANDLE STARTUP PHASE COMMANDS AND RETURN EFFECTS
-    bool handleLoadMap(const std::string& filename, std::string& effectOut);
-    bool handleValidateMap(std::string& effectOut);
-    bool handleAddPlayer(const std::string& playerName, std::string& effectOut);
-    bool handleGameStart(std::string& effectOut);
+    // HELPER METHODS TO HANDLE STARTUP PHASE COMMANDS AND RETURN EFFECTS
+    bool handleLoadMap(const std::string &filename, std::string &effectOut);
+    bool handleValidateMap(std::string &effectOut);
+    bool handleAddPlayer(const std::string &playerName, std::string &effectOut);
+    bool handleGameStart(std::string &effectOut);
+    bool handleTournament(const std::string &args, std::string &effectOut);
+    PlayerStrategy *createStrategy(const std::string &strategyName, Player *player);
 };
 
-//free function driver
+// free function driver
 void startupPhaseDriver();
 
 // Callable separately; the existing startup driver and main stay unchanged.
 void part3Driver();
+
+// Callable separately; the existing startup driver and main stay unchanged.
+void tournamentDriver(int argc = 0, char *argv[] = nullptr);
 
 #endif

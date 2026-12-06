@@ -10,22 +10,27 @@
 #include <filesystem>
 #include <system_error>
 
-namespace {
+#include <iomanip>
+#include "../PlayerStrategies/PlayerStrategies.h"
 
-/**
- * Returns the index of 'target' inside 'states', or -1 if it is not present.
- * Used to re-link transitions when a GameEngine is copied.
- */
-int indexOfState(const std::vector<State*>& states, const State* target) {
-    for (size_t i = 0; i < states.size(); ++i) {
-        if (states[i] == target) {
-            return static_cast<int>(i);
+namespace
+{
+
+    /**
+     * Returns the index of 'target' inside 'states', or -1 if it is not present.
+     * Used to re-link transitions when a GameEngine is copied.
+     */
+    int indexOfState(const std::vector<State *> &states, const State *target)
+    {
+        for (size_t i = 0; i < states.size(); ++i)
+        {
+            if (states[i] == target)
+            {
+                return static_cast<int>(i);
+            }
         }
+        return -1;
     }
-    return -1;
-}
-
-
 
     // normalize a command string (trim whitespace and convert to lowercase)
     std::string normalizeCommand(const std::string &text)
@@ -120,6 +125,87 @@ int indexOfState(const std::vector<State*>& states, const State* target) {
             }
         }
         return "";
+    }
+
+    // defines the parameters for a tournament run, including maps, strategies, number of games, and max turns
+    struct TournamentParams
+    {
+        std::vector<std::string> maps;
+        std::vector<std::string> strategies;
+        int games = 0;
+        int maxTurns = 0;
+    };
+
+    /**
+     * Tokenizes the validated tournament argument string (-M, -P, -G, -D)
+     * and populates a TournamentParams struct.
+     * Returns true if all required flags and values are present.
+     */
+    bool parseTournamentArgs(const std::string &args, TournamentParams &params)
+    {
+        std::istringstream iss(args); // reads argument string word by word and tracks the active flag
+        std::string token;
+        std::string currentFlag;
+
+        // Read space-separated tokens one by one
+        while (iss >> token)
+        {
+            // Strip trailing comma in case inputs are formatted like "Map1.map, Map2.map"
+            if (!token.empty() && token.back() == ',')
+            {
+                token.pop_back();
+            }
+            if (token.empty())
+            {
+                continue;
+            }
+
+            // Switch state whenever a flag is encountered
+            if (token == "-M" || token == "-P" || token == "-G" || token == "-D")
+            {
+                currentFlag = token;
+            }
+            else if (currentFlag == "-M")
+            {
+                params.maps.push_back(token);
+            }
+            else if (currentFlag == "-P")
+            {
+                params.strategies.push_back(token);
+            }
+            else if (currentFlag == "-G")
+            {
+                try
+                {
+                    params.games = std::stoi(token);
+                }
+                catch (...)
+                {
+                    return false;
+                }
+            }
+            else if (currentFlag == "-D")
+            {
+                try
+                {
+                    params.maxTurns = std::stoi(token);
+                }
+                catch (...)
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        // Confirm every parameter group received valid data
+        return params.maps.size() >= 1 && params.maps.size() <= 5 &&
+               params.strategies.size() >= 2 && params.strategies.size() <= 4 &&
+               params.games >= 1 && params.games <= 5 &&
+               params.maxTurns >= 10 && params.maxTurns <= 50;
     }
 
 } // namespace
@@ -348,6 +434,8 @@ void GameEngine::buildStateGraph()
     win->addTransition("replay", start);
     win->addTransition("quit", exitState);
 
+    start->addTransition("tournament", win); // added for tournament mode
+
     currentState = start;
 }
 
@@ -396,6 +484,8 @@ void GameEngine::copyFrom(const GameEngine &other)
         commandProcessor = nullptr;
         ownsCommandProcessor = false;
     }
+
+    tournamentReport = other.tournamentReport;
 }
 // updated for a2 pointers
 void GameEngine::clear()
@@ -427,7 +517,9 @@ void GameEngine::clear()
     }
     commandProcessor = nullptr;
     ownsCommandProcessor = false;
+    tournamentReport.clear();
 }
+
 // changes state and notifies logobserver
 void GameEngine::transition(State *newState)
 {
@@ -515,39 +607,58 @@ std::ostream &operator<<(std::ostream &out, const GameEngine &engine)
 }
 
 /** Returns the log line describing the new state of the engine. */
-std::string GameEngine::stringToLog() const {
+std::string GameEngine::stringToLog() const
+{
+    if (!tournamentReport.empty())
+    {
+        return tournamentReport;
+    }
     return "Game Engine New State: " + currentState->getName();
 }
 
-void GameEngine::enterPlayState(const std::string& name) {
-    for (State* state : states) {
-        if (state->getName() == name) { transition(state); return; }
+void GameEngine::enterPlayState(const std::string &name)
+{
+    for (State *state : states)
+    {
+        if (state->getName() == name)
+        {
+            transition(state);
+            return;
+        }
     }
     throw std::logic_error("Unknown gameplay state.");
 }
 
-void GameEngine::reinforcementPhase(const Map& gameMap, const std::vector<Player*>& activePlayers) {
+void GameEngine::reinforcementPhase(const Map &gameMap, const std::vector<Player *> &activePlayers)
+{
     enterPlayState("assign reinforcement");
-    for (Player* player : activePlayers) {
-        const auto& territories = gameMap.getCountries();
+    for (Player *player : activePlayers)
+    {
+        const auto &territories = gameMap.getCountries();
         const int owned = static_cast<int>(std::count_if(territories.begin(), territories.end(),
-            [player](Territory* t) { return t->getOwner() == player; }));
-        if (owned == 0) continue;
+                                                         [player](Territory *t)
+                                                         { return t->getOwner() == player; }));
+        if (owned == 0)
+            continue;
         int award = std::max(3, owned / 3);
-        for (Continent* continent : gameMap.getContinents()) {
-            const auto& members = continent->getTerritories();
+        for (Continent *continent : gameMap.getContinents())
+        {
+            const auto &members = continent->getTerritories();
             if (!members.empty() && std::all_of(members.begin(), members.end(),
-                    [player](Territory* t) { return t->getOwner() == player; }))
+                                                [player](Territory *t)
+                                                { return t->getOwner() == player; }))
                 award += continent->getBonus();
         }
         player->addReinforcements(award);
     }
 }
 
-void GameEngine::issueOrdersPhase(const std::vector<Player*>& activePlayers, Deck* gameDeck) {
+void GameEngine::issueOrdersPhase(const std::vector<Player *> &activePlayers, Deck *gameDeck)
+{
     // Never silently reset reservations while old orders are still pending.
-    for (size_t i = 0; i < activePlayers.size(); ++i) {
-        OrdersList* list = activePlayers[i]->getOrdersList();
+    for (size_t i = 0; i < activePlayers.size(); ++i)
+    {
+        OrdersList *list = activePlayers[i]->getOrdersList();
         if (!list || list->getOrdersListSize() != 0)
             throw std::logic_error("Each active player needs an empty OrdersList.");
         for (size_t j = 0; j < i; ++j)
@@ -556,12 +667,16 @@ void GameEngine::issueOrdersPhase(const std::vector<Player*>& activePlayers, Dec
     }
     enterPlayState("issue orders");
     std::vector<int> remainingArmies, nextOrder(activePlayers.size(), 0);
-    for (Player* player : activePlayers) remainingArmies.push_back(player->getReinforcementPool());
+    for (Player *player : activePlayers)
+        remainingArmies.push_back(player->getReinforcementPool());
     std::vector<bool> finished(activePlayers.size(), false);
     size_t remaining = activePlayers.size();
-    while (remaining > 0) {
-        for (size_t i = 0; i < activePlayers.size(); ++i) {
-            if (!finished[i] && !activePlayers[i]->issueOrder(gameDeck, remainingArmies[i], nextOrder[i])) {
+    while (remaining > 0)
+    {
+        for (size_t i = 0; i < activePlayers.size(); ++i)
+        {
+            if (!finished[i] && !activePlayers[i]->issueOrder(gameDeck, remainingArmies[i], nextOrder[i]))
+            {
                 finished[i] = true;
                 --remaining;
             }
@@ -569,25 +684,34 @@ void GameEngine::issueOrdersPhase(const std::vector<Player*>& activePlayers, Dec
     }
 }
 
-void GameEngine::executeOrdersPhase(const Map& gameMap, std::vector<Player*>& activePlayers) {
-    if (checkVictory(gameMap, activePlayers)) return;
+void GameEngine::executeOrdersPhase(const Map &gameMap, std::vector<Player *> &activePlayers)
+{
+    if (checkVictory(gameMap, activePlayers))
+        return;
     enterPlayState("execute orders");
     // One matching order per player per sweep. Pass 0 selects Deploy even if
     // it was moved behind another type; pass 1 consumes the remaining fronts.
-    for (int pass = 0; pass < 2; ++pass) {
+    for (int pass = 0; pass < 2; ++pass)
+    {
         bool executed;
-        do {
+        do
+        {
             executed = false;
-            for (Player* player : activePlayers) {
-                OrdersList* list = player->getOrdersList();
-                if (!list) throw std::logic_error("Active player has no OrdersList.");
-                for (size_t i = 0; i < list->getOrdersListSize(); ++i) {
-                    Orders* order = list->getOrder(static_cast<int>(i));
-                    if (pass == 0 && order->getName() != "Deploy") continue;
+            for (Player *player : activePlayers)
+            {
+                OrdersList *list = player->getOrdersList();
+                if (!list)
+                    throw std::logic_error("Active player has no OrdersList.");
+                for (size_t i = 0; i < list->getOrdersListSize(); ++i)
+                {
+                    Orders *order = list->getOrder(static_cast<int>(i));
+                    if (pass == 0 && order->getName() != "Deploy")
+                        continue;
                     std::cout << player->getName() << " executes " << order->getName() << '\n';
-                    order->execute(); // Part 4 performs validation and effects.
+                    order->execute();                  // Part 4 performs validation and effects.
                     list->remove(static_cast<int>(i)); // Deletes the order.
-                    if (checkVictory(gameMap, activePlayers)) {
+                    if (checkVictory(gameMap, activePlayers))
+                    {
                         eliminatePlayers(gameMap, activePlayers);
                         return;
                     }
@@ -601,50 +725,85 @@ void GameEngine::executeOrdersPhase(const Map& gameMap, std::vector<Player*>& ac
     enterPlayState("assign reinforcement");
 }
 
-void GameEngine::eliminatePlayers(const Map& gameMap, std::vector<Player*>& activePlayers) {
-    const auto& territories = gameMap.getCountries();
-    activePlayers.erase(std::remove_if(activePlayers.begin(), activePlayers.end(), [&](Player* player) {
-        return std::none_of(territories.begin(), territories.end(),
-            [player](Territory* t) { return t->getOwner() == player; });
-    }), activePlayers.end()); // Erase participation only, never delete Player.
+void GameEngine::eliminatePlayers(const Map &gameMap, std::vector<Player *> &activePlayers)
+{
+    const auto &territories = gameMap.getCountries();
+    activePlayers.erase(std::remove_if(activePlayers.begin(), activePlayers.end(), [&](Player *player)
+                                       { return std::none_of(territories.begin(), territories.end(),
+                                                             [player](Territory *t)
+                                                             { return t->getOwner() == player; }); }),
+                        activePlayers.end()); // Erase participation only, never delete Player.
 }
 
-Player* GameEngine::checkVictory(const Map& gameMap, const std::vector<Player*>& activePlayers) {
-    const auto& territories = gameMap.getCountries();
-    if (territories.empty()) return nullptr;
-    Player* winner = territories.front()->getOwner();
-    if (!winner || std::find(activePlayers.begin(), activePlayers.end(), winner) == activePlayers.end()) return nullptr;
+// -------------------------------------------- CHECK VICTORY AND MAIN GAME LOOP
+Player *GameEngine::checkVictory(const Map &gameMap, const std::vector<Player *> &activePlayers)
+{
+    const auto &territories = gameMap.getCountries();
+    if (territories.empty())
+        return nullptr;
+
+    // Candidate winner is the owner of the first territory
+    Player *winner = territories.front()->getOwner();
+    if (!winner || std::find(activePlayers.begin(), activePlayers.end(), winner) == activePlayers.end())
+        return nullptr;
+
+    // Verify that this player owns every single territory on the map
     if (!std::all_of(territories.begin(), territories.end(),
-            [winner](Territory* t) { return t->getOwner() == winner; })) return nullptr;
-    if (getCurrentStateName() != "win") {
+                     [winner](Territory *t)
+                     { return t->getOwner() == winner; }))
+        return nullptr;
+
+    // Transition engine to "win" state once a winner is confirmed
+    if (getCurrentStateName() != "win")
+    {
         enterPlayState("win");
         std::cout << "Winner: " << winner->getName() << '\n';
     }
     return winner;
 }
 
-void GameEngine::mainGameLoop(const Map& gameMap, std::vector<Player*>& activePlayers, Deck* gameDeck) {
-    if (gameMap.getCountries().empty()) throw std::logic_error("Cannot play an empty map.");
-    // Keep the engine's owning roster intact; eliminate from participation only.
-    std::vector<Player*> participants = activePlayers;
-    auto& playing = (&activePlayers == players) ? participants : activePlayers;
+void GameEngine::mainGameLoop(const Map &gameMap, std::vector<Player *> &activePlayers, Deck *gameDeck, int maxTurns)
+{
+    if (gameMap.getCountries().empty())
+        throw std::logic_error("Cannot play an empty map.");
+
+    // Keep the engine's owning roster intact; eliminate from participation only
+    std::vector<Player *> participants = activePlayers;
+    auto &playing = (&activePlayers == players) ? participants : activePlayers;
     eliminatePlayers(gameMap, playing);
-    if (playing.empty()) throw std::logic_error("No active players own territories.");
-    while (!checkVictory(gameMap, playing)) {
+    if (playing.empty())
+        throw std::logic_error("No active players own territories.");
+
+    int turn = 0; // Turn counter helps enforce a maximum turn limit in tournament mode
+
+    // while loop for the main game loop, with a turn cap for tournament mode
+    while (!checkVictory(gameMap, playing))
+    {
+        // Enforce maximum turn cap in Tournament Mode (maxTurns > 0)
+        if (maxTurns > 0 && turn >= maxTurns)
+        {
+            std::cout << "Maximum turn limit (" << maxTurns << ") reached. Game ends in a draw.\n";
+            break;
+        }
+        ++turn;
+
+        // Standard 3-phase Warzone turn loop
         reinforcementPhase(gameMap, playing);
         issueOrdersPhase(playing, gameDeck);
         executeOrdersPhase(gameMap, playing);
-        // Advance records each conqueror once. Reward before expiring turn state,
-        // even when executeOrdersPhase returned immediately after a winning order.
-        for (Player* conqueror : Orders::getConquerors()) {
-            if (std::find(playing.begin(), playing.end(), conqueror) != playing.end()
-                    && gameDeck && gameDeck->getSize() > 0 && conqueror->getHand())
+
+        // Award 1 card to each player who conquered at least one territory this turn
+        for (Player *conqueror : Orders::getConquerors())
+        {
+            if (std::find(playing.begin(), playing.end(), conqueror) != playing.end() &&
+                gameDeck && gameDeck->getSize() > 0 && conqueror->getHand())
+            {
                 gameDeck->draw(*conqueror->getHand());
+            }
         }
         Orders::endTurn();
     }
 }
-
 
 // -------------------------------------------- Getters & Setters for Startup Phase
 
@@ -683,7 +842,6 @@ void GameEngine::setCommandProcessor(CommandProcessor *processor)
     ownsCommandProcessor = false;
 }
 
-
 // START UP PHASE DRIVER
 void GameEngine::startupPhase()
 {
@@ -693,7 +851,11 @@ void GameEngine::startupPhase()
         return;
     }
     std::cout << "\n=== Game Startup Phase ===" << std::endl;
-    while (currentState != nullptr && currentState->getName() != "assign reinforcement" && !isFinished())
+
+    while (currentState != nullptr &&
+           currentState->getName() != "assign reinforcement" &&
+           currentState->getName() != "win" &&
+           !isFinished())
     {
         std::cout << "\nCurrent state: [" << currentState->getName() << "]" << std::endl;
         std::cout << "Valid commands:";
@@ -741,6 +903,7 @@ void GameEngine::startupPhase()
         }
         std::string effect;
         bool success = false;
+
         if (baseCmd == "loadmap")
         {
             success = handleLoadMap(arg, effect);
@@ -757,19 +920,29 @@ void GameEngine::startupPhase()
         {
             success = handleGameStart(effect);
         }
+
+        // HANDLE TOURNAMENT MODE
+        else if (baseCmd == "tournament")
+        {
+            success = handleTournament(arg, effect);
+        }
+
         else
         {
             effect = "Error: Unsupported startup command '" + baseCmd + "'.";
         }
+
+        // save and display the command effect before transitioning to the next state (if successful)
         cmd->saveEffect(effect);
         std::cout << effect << std::endl;
+
+        // Transition to the next state if the command was successful
         if (success)
         {
             transition(nextTransition->getTarget());
         }
     }
 }
-
 
 /**
 • Handles "loadmap ":
@@ -810,8 +983,6 @@ bool GameEngine::handleLoadMap(const std::string &filename, std::string &effectO
     return true;
 }
 
-
-
 /**
 • Handles "validatemap":
 • Checks that a map is loaded and passes Map::validate() (connected graph,
@@ -832,8 +1003,6 @@ bool GameEngine::handleValidateMap(std::string &effectOut)
     effectOut = "Map validated successfully.";
     return true;
 }
-
-
 
 /**
 • Handles "addplayer ":
@@ -968,5 +1137,210 @@ bool GameEngine::handleGameStart(std::string &effectOut)
 
     // 4e) Returning true triggers transition("assign reinforcement") in startupPhase()
     effectOut = summary.str();
+    return true;
+}
+
+/**
+ * Creates a player strategy based on the given strategy name.
+ * It normalizes the strategy name and returns a new instance of the corresponding strategy class.
+ * If the strategy name is not recognized, it returns nullptr.
+ */
+PlayerStrategy *GameEngine::createStrategy(const std::string &strategyName, Player *player)
+{
+    std::string normalized = normalizeCommand(strategyName);
+    if (normalized == "aggressive")
+    {
+        return new AggressivePlayerStrategy(player);
+    }
+    if (normalized == "benevolent")
+    {
+        return new BenevolentPlayerStrategy(player);
+    }
+    if (normalized == "neutral")
+    {
+        return new NeutralPlayerStrategy(player);
+    }
+    if (normalized == "cheater")
+    {
+        return new CheaterPlayerStrategy(player);
+    }
+    return nullptr; // rejects Human or invalid strategies
+}
+
+// Handles tournament mode by parsing the arguments, running multiple games on specified maps with different strategies, and recording the results in a summary table.
+bool GameEngine::handleTournament(const std::string &args, std::string &effectOut)
+{
+    TournamentParams params;
+    if (!parseTournamentArgs(args, params))
+    {
+        effectOut = "Error: Invalid tournament parameters.";
+        return false;
+    }
+
+    // 2D results table indexed by [mapIndex][gameIndex]
+    std::vector<std::vector<std::string>> results(
+        params.maps.size(), std::vector<std::string>(params.games, "Draw"));
+
+    const CardType allTypes[] = {
+        CardType::Bomb, CardType::Reinforcement, CardType::Blockade,
+        CardType::Airlift, CardType::Diplomacy};
+
+    for (size_t m = 0; m < params.maps.size(); ++m)
+    {
+        std::string resolvedPath = resolveMapPath(params.maps[m]);
+        if (resolvedPath.empty())
+        {
+            effectOut = "Error: Tournament map '" + params.maps[m] + "' not found.";
+            return false;
+        }
+
+        for (int g = 0; g < params.games; ++g)
+        {
+            // Step 1: Reset static Orders state so prior game alliances/conquests do not leak
+            Orders::resetGameState();
+
+            // Step 2: Load and validate a fresh Map instance for this game
+            MapLoader loader;
+            Map *gameMap = nullptr;
+            try
+            {
+                gameMap = loader.loadMap(resolvedPath);
+            }
+            catch (const std::exception &ex)
+            {
+                effectOut = "Error: Failed loading '" + params.maps[m] + "': " + ex.what();
+                return false;
+            }
+            if (gameMap == nullptr || !gameMap->validate())
+            {
+                delete gameMap;
+                effectOut = "Error: Tournament map '" + params.maps[m] + "' failed validation.";
+                return false;
+            }
+
+            // Step 3: Populate a fresh Deck
+            Deck *gameDeck = new Deck();
+            for (int copy = 0; copy < 6; ++copy)
+            {
+                for (CardType type : allTypes)
+                {
+                    gameDeck->addCard(new Card(type));
+                }
+            }
+
+            // Step 4: Instantiate computer players and attach their ConcreteStrategy
+            std::vector<Player *> gamePlayers;
+            bool strategyError = false;
+
+            for (const std::string &stratName : params.strategies)
+            {
+                Player *p = new Player(stratName);
+                p->setHand(new Hand());
+                p->setOrdersList(new OrdersList());
+
+                PlayerStrategy *strategy = createStrategy(stratName, p);
+                if (strategy == nullptr)
+                {
+                    delete p->getHand();
+                    delete p->getOrdersList();
+                    delete p;
+                    strategyError = true;
+                    break;
+                }
+                p->setStrategy(strategy);
+                gamePlayers.push_back(p);
+            }
+
+            if (strategyError)
+            {
+                for (size_t i = 0; i < gamePlayers.size(); ++i)
+                {
+                    delete gamePlayers[i]->getHand();
+                    delete gamePlayers[i]->getOrdersList();
+                    delete gamePlayers[i];
+                }
+                delete gameDeck;
+                delete gameMap;
+                effectOut = "Error: Invalid or human strategy specified in tournament.";
+                return false;
+            }
+
+            // Step 5: Randomize player order, distribute territories evenly, grant 50 armies & 2 cards
+            unsigned int seed = static_cast<unsigned int>(
+                std::chrono::system_clock::now().time_since_epoch().count() + g);
+            std::default_random_engine rng(seed);
+            std::shuffle(gamePlayers.begin(), gamePlayers.end(), rng);
+
+            std::vector<Territory *> territories = gameMap->getCountries();
+            std::shuffle(territories.begin(), territories.end(), rng);
+            for (size_t t = 0; t < territories.size(); ++t)
+            {
+                gamePlayers[t % gamePlayers.size()]->addTerritory(territories[t]);
+            }
+
+            for (Player *p : gamePlayers)
+            {
+                p->addReinforcements(50);
+                gameDeck->draw(*p->getHand());
+                gameDeck->draw(*p->getHand());
+            }
+
+            // Step 6: Run bounded main game loop
+            std::vector<Player *> activeParticipants = gamePlayers;
+            mainGameLoop(*gameMap, activeParticipants, gameDeck, params.maxTurns);
+
+            // Step 7: Record winning strategy or "Draw"
+            Player *winner = checkVictory(*gameMap, activeParticipants);
+            results[m][g] = (winner != nullptr) ? winner->getName() : "Draw";
+
+            // Step 8: Deallocate all per-game dynamic memory to avoid leaks
+            for (size_t i = 0; i < gamePlayers.size(); ++i)
+            {
+                delete gamePlayers[i]->getHand();
+                delete gamePlayers[i]->getOrdersList();
+                delete gamePlayers[i];
+            }
+            delete gameDeck;
+            delete gameMap;
+            Orders::resetGameState();
+        }
+    }
+
+    // Step 9: Format the tournament summary table and log it to gamelog.txt
+    std::ostringstream report;
+    report << "Tournament mode:\nM: ";
+    for (size_t i = 0; i < params.maps.size(); ++i)
+    {
+        report << params.maps[i] << (i + 1 < params.maps.size() ? ", " : "");
+    }
+    report << "\nP: ";
+    for (size_t i = 0; i < params.strategies.size(); ++i)
+    {
+        report << params.strategies[i] << (i + 1 < params.strategies.size() ? ", " : "");
+    }
+    report << "\nG: " << params.games << "\nD: " << params.maxTurns << "\nResults:\n";
+
+    report << std::left << std::setw(15) << "";
+    for (int g = 0; g < params.games; ++g)
+    {
+        report << std::setw(15) << ("Game " + std::to_string(g + 1));
+    }
+    report << "\n";
+
+    for (size_t m = 0; m < params.maps.size(); ++m)
+    {
+        report << std::left << std::setw(15) << params.maps[m];
+        for (int g = 0; g < params.games; ++g)
+        {
+            report << std::setw(15) << results[m][g];
+        }
+        report << "\n";
+    }
+
+    tournamentReport = report.str();
+    effectOut = tournamentReport;
+    notify(this); // Triggers LogObserver::update() -> stringToLog() writes table to gamelog.txt
+    tournamentReport.clear();
+
     return true;
 }
