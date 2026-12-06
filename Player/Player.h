@@ -15,6 +15,7 @@ class Territory;
 class Hand;
 class OrdersList;
 class Deck;
+class PlayerStrategy;
 
 // A Player is the general's command folder: territories, cards, and orders.
 class Player {
@@ -34,7 +35,13 @@ public:
     // Stored references may include another player's territories after copying.
     const vector<Territory*>& getTerritories() const;
 
-    // For Assignment 1, defending all owned territories is a simple strategy.
+    // Takes ownership of the strategy. Passing nullptr restores legacy behavior.
+    void setStrategy(PlayerStrategy* strategy);
+    // Borrowed pointer, valid until the strategy is replaced or Player is destroyed.
+    const PlayerStrategy* getStrategy() const;
+    // Switch a Neutral strategy to Aggressive after a hostile action.
+    void onAttacked();
+
     vector<Territory*> toDefend() const;
 
     // Legacy manual list, retained for compatibility. toAttack() now discovers
@@ -58,6 +65,10 @@ public:
     // The engine owns these two per-turn counters. Deploy/Advance carry their
     // selected parameters; only Deploy execution spends the real pool.
     bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder);
+    // Validate and queue strategy orders using army totals planned for this turn.
+    int availableArmies(Territory* territory) const;
+    bool queueDeploy(Territory* target, int amount, int& armiesToDeploy);
+    bool queueAdvance(Territory* source, Territory* target, int amount);
     int getReinforcementPool() const;
     void addReinforcements(int armies);
     void spendReinforcements(int armies);
@@ -77,9 +88,11 @@ private:
     Hand* hand;
     OrdersList* orders;
     int reinforcementPool = 0;
-    // Owned per-issuing-phase reservations; Territory pointers are borrowed.
+    // Net outgoing armies this phase. Incoming armies reduce the reservation.
     map<Territory*, int>* reservedArmies;
-    int availableArmies(Territory* territory) const;
+    PlayerStrategy* strategy = nullptr;
+    vector<Territory*> ownedTerritories() const;
+    vector<Territory*> adjacentTargets() const;
 };
 
 #endif

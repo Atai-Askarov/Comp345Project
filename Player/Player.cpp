@@ -2,6 +2,7 @@
 #include "../Map/Map.h"
 #include "../Orders/Orders.h"
 #include "../Cards/Cards.h"
+#include "../PlayerStrategies/PlayerStrategies.h"
 
 #include <algorithm>
 #include <memory>
@@ -42,6 +43,8 @@ Player::Player(const Player& other)
     auto newTerritories = make_unique<vector<Territory*>>(*other.territories);
     auto newTargets = make_unique<vector<Territory*>>(*other.attackTargets);
     auto newReservations = make_unique<map<Territory*, int>>(*other.reservedArmies);
+    unique_ptr<PlayerStrategy> newStrategy(other.strategy ? other.strategy->clone() : nullptr);
+    if (newStrategy) newStrategy->setPlayer(this);
     name = newName.release();
     territories = newTerritories.release();
     attackTargets = newTargets.release();
@@ -49,6 +52,7 @@ Player::Player(const Player& other)
     hand = other.hand;
     orders = other.orders;
     reinforcementPool = other.reinforcementPool;
+    strategy = newStrategy.release();
 }
 
 // Copy first, then swap: if copying fails, the original player stays intact.
@@ -62,12 +66,16 @@ Player& Player::operator=(const Player& other) {
         swap(orders, copy.orders);
         swap(reinforcementPool, copy.reinforcementPool);
         swap(reservedArmies, copy.reservedArmies);
+        swap(strategy, copy.strategy);
+        if (strategy) strategy->setPlayer(this);
+        if (copy.strategy) copy.strategy->setPlayer(&copy);
     }
     return *this;
 }
 
 // Delete only what Player allocated. Borrowed objects belong elsewhere.
 Player::~Player() {
+    delete strategy;
     delete name;
     delete territories;
     delete attackTargets;
@@ -76,6 +84,29 @@ Player::~Player() {
 
 // A const reference lets the caller read the name without copying/changing it.
 const string& Player::getName() const { return *name; }
+
+void Player::setStrategy(PlayerStrategy* newStrategy) {
+    if (strategy == newStrategy) return;
+    if (newStrategy) newStrategy->setPlayer(this);
+    delete strategy;
+    strategy = newStrategy;
+}
+
+const PlayerStrategy* Player::getStrategy() const { return strategy; }
+
+void Player::onAttacked() {
+    if (dynamic_cast<NeutralPlayerStrategy*>(strategy)) {
+        setStrategy(new AggressivePlayerStrategy(this));
+    }
+}
+
+vector<Territory*> Player::toDefend() const {
+    return strategy ? strategy->toDefend() : ownedTerritories();
+}
+
+vector<Territory*> Player::toAttack() const {
+    return strategy ? strategy->toAttack() : adjacentTargets();
+}
 
 // Register a territory once, then transfer it from its previous owner.
 void Player::addTerritory(Territory* territory) {
@@ -109,7 +140,7 @@ const vector<Territory*>& Player::getTerritories() const {
 }
 
 // Copies can contain shared references without owning those territories.
-vector<Territory*> Player::toDefend() const {
+vector<Territory*> Player::ownedTerritories() const {
     vector<Territory*> owned;
     for (Territory* territory : *territories) {
         if (territory && territory->getOwner() == this) {
@@ -133,9 +164,9 @@ void Player::setAttackTargets(const vector<Territory*>& targets) {
 }
 
 // Choosing targets does not execute an attack.
-vector<Territory*> Player::toAttack() const {
+vector<Territory*> Player::adjacentTargets() const {
     vector<Territory*> targets;
-    for (Territory* territory : toDefend()) {
+    for (Territory* territory : ownedTerritories()) {
         for (Territory* neighbour : territory->getNeighbours()) {
             if (neighbour && neighbour->getOwner() != this
                     && find(targets.begin(), targets.end(), neighbour)
@@ -155,7 +186,7 @@ Hand* Player::getHand() const { return hand; }
 void Player::setOrdersList(OrdersList* playerOrders) { orders = playerOrders; }
 OrdersList* Player::getOrdersList() const { return orders; }
 
-// The list owns the new order; Player continues to borrow the list itself.
+// Queue an explicit order using map ownership, without asking the strategy again.
 void Player::issueOrder(const string& orderType) {
     if (!orders) {
         throw logic_error("Attach an OrdersList before issuing an order.");
@@ -164,11 +195,11 @@ void Player::issueOrder(const string& orderType) {
     Territory* movementSource = nullptr;
     unique_ptr<Orders> order;
     if (orderType == "deploy") {
-        const auto defend = toDefend();
+        const auto defend = ownedTerritories();
         if (defend.empty()) throw logic_error("Deploy needs an owned territory.");
         order = make_unique<Deploy>(this, defend.front(), getReinforcementPool());
     } else if (orderType == "advance") {
-        for (Territory* source : toDefend()) {
+        for (Territory* source : ownedTerritories()) {
             if (availableArmies(source) < 1) continue;
             for (Territory* target : source->getNeighbours()) {
                 if (source == target) continue;
@@ -180,18 +211,18 @@ void Player::issueOrder(const string& orderType) {
         }
         if (!order) throw logic_error("Advance needs an owned army and an adjacent target.");
     } else if (orderType == "bomb") {
-        for (Territory* target : toAttack()) {
+        for (Territory* target : adjacentTargets()) {
             if (!target->getOwner()) continue;
             order = make_unique<Bomb>(this, target);
             break;
         }
         if (!order) throw logic_error("Bomb needs an adjacent enemy territory.");
     } else if (orderType == "blockade") {
-        const auto defend = toDefend();
+        const auto defend = ownedTerritories();
         if (defend.empty()) throw logic_error("Blockade needs an owned territory.");
         order = make_unique<Blockade>(this, defend.front());
     } else if (orderType == "airlift") {
-        const auto defend = toDefend();
+        const auto defend = ownedTerritories();
         for (Territory* source : defend) {
             if (availableArmies(source) < 1) continue;
             for (Territory* target : defend) {
@@ -206,7 +237,7 @@ void Player::issueOrder(const string& orderType) {
     } else if (orderType == "negotiate") {
         // No global roster is available here; choose an enemy known through
         // adjacent territories rather than inventing a target player.
-        for (Territory* target : toAttack()) {
+        for (Territory* target : adjacentTargets()) {
             if (!target->getOwner()) continue;
             order = make_unique<Negotiate>(this, target->getOwner());
             break;
@@ -225,8 +256,8 @@ void Player::issueOrder(const string& orderType) {
 // Report actual ownership rather than counting shared references as owned.
 ostream& operator<<(ostream& out, const Player& player) {
     out << "Player: " << *player.name
-        << " | owned territories: " << player.toDefend().size()
-        << " | attack targets: " << player.toAttack().size()
+        << " | owned territories: " << player.ownedTerritories().size()
+        << " | attack targets: " << player.adjacentTargets().size()
         << " | hand: " << (player.hand ? "attached" : "not attached")
         << " | orders: " << (player.orders ? "attached" : "not attached");
     return out;
@@ -248,11 +279,42 @@ void Player::spendReinforcements(int armies) {
 }
 
 int Player::availableArmies(Territory* territory) const {
+    if (!orders || orders->getOrdersListSize() == 0) return territory->getArmies();
     const auto reserved = reservedArmies->find(territory);
     return territory->getArmies() - (reserved == reservedArmies->end() ? 0 : reserved->second);
 }
 
+bool Player::queueDeploy(Territory* target, int amount, int& armiesToDeploy) {
+    auto order = make_unique<Deploy>(this, target, amount);
+    if (!orders || amount > armiesToDeploy || !order->validate() ||
+        amount > numeric_limits<int>::max() - availableArmies(target)) return false;
+    if (orders->getOrdersListSize() == 0) reservedArmies->clear();
+    auto reservation = reservedArmies->try_emplace(target, 0).first;
+    orders->add(order.get());
+    order.release();
+    reservation->second -= amount;
+    armiesToDeploy -= amount;
+    return true;
+}
+
+bool Player::queueAdvance(Territory* source, Territory* target, int amount) {
+    if (!orders || !source || !target) return false;
+    const bool friendly = target->getOwner() == this;
+    auto order = make_unique<Advance>(this, source, target, amount);
+    if (!order->validate(availableArmies(source),
+                         friendly ? availableArmies(target) : target->getArmies())) return false;
+    if (orders->getOrdersListSize() == 0) reservedArmies->clear();
+    auto outgoing = reservedArmies->try_emplace(source, 0).first;
+    auto incoming = friendly ? reservedArmies->try_emplace(target, 0).first : reservedArmies->end();
+    orders->add(order.get());
+    order.release();
+    outgoing->second += amount;
+    if (friendly) incoming->second -= amount;
+    return true;
+}
+
 bool Player::issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder) {
+    if (strategy) return strategy->issueOrder(deck, armiesToDeploy, nextOrder);
     if (!orders) throw logic_error("Attach an OrdersList before issuing an order.");
     if (orders->getOrdersListSize() == 0) reservedArmies->clear();
     const auto defend = toDefend();

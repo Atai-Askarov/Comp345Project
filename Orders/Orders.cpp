@@ -245,13 +245,17 @@ std::ostream& Advance::print(std::ostream& os) const {
 }
 
 bool Advance::validate() const {
+    return source && target && validate(source->getArmies(), target->getArmies());
+}
+
+bool Advance::validate(int sourceArmies, int targetArmies) const {
     if (!currentPlayer || !source || !target || source == target || amount <= 0
-            || source->getOwner() != currentPlayer || source->getArmies() < amount
-            || target->getArmies() < 0) return false;
+            || source->getOwner() != currentPlayer || sourceArmies < amount
+            || targetArmies < 0) return false;
     const auto& neighbours = source->getNeighbours();
     if (std::find(neighbours.begin(), neighbours.end(), target) == neighbours.end()) return false;
     if (target->getOwner() == currentPlayer)
-        return amount <= std::numeric_limits<int>::max() - target->getArmies();
+        return amount <= std::numeric_limits<int>::max() - targetArmies;
     return !areNegotiating(currentPlayer, target->getOwner());
 }
 
@@ -278,6 +282,8 @@ void Advance::attackSimulation(Territory* simSource, Territory* simTarget, Playe
     // Preserve the existing public helper, but reject invalid direct calls too.
     Advance battle(simPlayer, simSource, simTarget, quantity);
     if (!battle.validate() || simTarget->getOwner() == simPlayer) return;
+    // Even a repelled attack changes a Neutral defender's strategy.
+    if (Player* defender = simTarget->getOwner()) defender->onAttacked();
     static std::mt19937 random(std::random_device{}());
     std::bernoulli_distribution attackerHit(0.60), defenderHit(0.70);
     const int defenders = simTarget->getArmies();
@@ -321,7 +327,8 @@ bool Bomb::validate() const {
     if (!currentPlayer || !target || !target->getOwner()
             || target->getOwner() == currentPlayer || target->getArmies() < 0
             || areNegotiating(currentPlayer, target->getOwner())) return false;
-    for (Territory* owned : currentPlayer->toDefend()) {
+    for (Territory* owned : currentPlayer->getTerritories()) {
+        if (!owned || owned->getOwner() != currentPlayer) continue;
         const auto& neighbours = owned->getNeighbours();
         if (std::find(neighbours.begin(), neighbours.end(), target) != neighbours.end()) return true;
     }
@@ -330,6 +337,7 @@ bool Bomb::validate() const {
 
 void Bomb::execute() {
     if (!validate()) { recordEffect("Invalid bomb; no effect"); return; }
+    target->getOwner()->onAttacked();
     target->setArmies(target->getArmies() / 2);
     recordEffect("Bombed " + target->getName() + "; remaining armies " + std::to_string(target->getArmies()));
 }
