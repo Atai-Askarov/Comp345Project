@@ -1,0 +1,11 @@
+tournament
+tournament -M europe.map -P aggressive benevolent
+tournament -M europe.map -P aggressive human -G 2 -D 20
+tournament -M europe.map -P aggressive aggressive -G 2 -D 20
+tournament -M europe.map -P aggressive neutral -G 6 -D 20
+tournament -M europe.map -P aggressive neutral -G 2 -D 5
+tournament -M europe.map -P aggressive neutral -G 2 -D 20 -X 1
+tournament -M europe.map,spain.map -P Aggressive,Benevolent,Neutral,Cheater -G 4 -D 30
+tournament -D 10 -G 1 -P cheater neutral -M artic.map
+loadmap europe.map
+tournament -M europe.map -P aggressive neutral -G 2 -D 20
