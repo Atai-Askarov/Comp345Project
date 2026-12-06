@@ -937,7 +937,7 @@ void GameEngine::startupPhase()
         std::cout << effect << std::endl;
 
         // Transition to the next state if the command was successful
-        if (success)
+        if (success && currentState != nextTransition->getTarget())
         {
             transition(nextTransition->getTarget());
         }

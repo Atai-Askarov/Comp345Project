@@ -20,3 +20,46 @@ Game Engine New State: exit
 Command's Effect: Accepted. Game state is now [exit].
 Command: clera
 Command's Effect: Error: 'clera' is not a known command.
+Game Engine New State: assign reinforcement
+Game Engine New State: issue orders
+Game Engine New State: execute orders
+Game Engine New State: assign reinforcement
+Game Engine New State: assign reinforcement
+Game Engine New State: issue orders
+Game Engine New State: win
+Game Engine New State: assign reinforcement
+Game Engine New State: issue orders
+Game Engine New State: execute orders
+Game Engine New State: assign reinforcement
+Game Engine New State: assign reinforcement
+Game Engine New State: issue orders
+Game Engine New State: execute orders
+Game Engine New State: assign reinforcement
+Game Engine New State: assign reinforcement
+Game Engine New State: issue orders
+Game Engine New State: win
+Game Engine New State: assign reinforcement
+Game Engine New State: issue orders
+Game Engine New State: execute orders
+Game Engine New State: assign reinforcement
+Game Engine New State: assign reinforcement
+Game Engine New State: issue orders
+Game Engine New State: win
+Game Engine New State: assign reinforcement
+Game Engine New State: issue orders
+Game Engine New State: execute orders
+Game Engine New State: assign reinforcement
+Game Engine New State: assign reinforcement
+Game Engine New State: issue orders
+Game Engine New State: win
+Tournament mode:
+M: artic.map, europe.map
+P: Cheater, Neutral
+G: 2
+D: 15
+Results:
+               Game 1         Game 2         
+artic.map      Cheater        Cheater        
+europe.map     Cheater        Cheater        
+
+Game Engine New State: win
