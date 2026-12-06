@@ -44,7 +44,9 @@ void printUsage(const std::string& program) {
  * -console reads them from the keyboard (CommandProcessor), -file <filename>
  * reads them from a text file (FileCommandProcessorAdapter). Every command is
  * validated against the game state: valid ones change the state, invalid ones
- * are rejected with an error saved in the command's effect.
+ * are rejected with an error saved in the command's effect. A valid tournament
+ * command (start state only) does not change the state: its parsed parameters
+ * are printed and handed to the game engine, which plays the tournament.
  */
 int main(int argc, char* argv[]) {
     std::string program = argc > 0 ? argv[0] : "commandprocessing";
@@ -65,7 +67,9 @@ int main(int argc, char* argv[]) {
 
     if (useConsole) {
         processor = new CommandProcessor(&engine);
-        std::cout << "Reading commands from the console.\n";
+        std::cout << "Reading commands from the console.\n"
+                  << "In the start state you can also type: "
+                  << "tournament -M <maps> -P <strategies> -G <games> -D <max turns>\n";
     } else {
         FileCommandProcessorAdapter* fileProcessor = new FileCommandProcessorAdapter(&engine, fileName);
         if (!fileProcessor->isReady()) {
@@ -95,8 +99,13 @@ int main(int argc, char* argv[]) {
         }
 
         if (processor->validate(command)) {
-            engine.processCommand(command->getName());
-            command->saveEffect("Accepted. Game state is now [" + engine.getCurrentStateName() + "].");
+            if (command->getName() == "tournament") {
+                std::cout << *command->getTournamentParameters() << "\n";
+                command->saveEffect("Accepted. Tournament parameters are ready for the game engine.");
+            } else {
+                engine.processCommand(command->getName());
+                command->saveEffect("Accepted. Game state is now [" + engine.getCurrentStateName() + "].");
+            }
         }
         std::cout << *command << "\n";
     }
