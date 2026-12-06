@@ -136,6 +136,8 @@ public:
 	~Advance() override;
 	std::string getName() const override;
 	bool validate() const override;
+	// Check the same rules against army totals planned during issuance.
+	bool validate(int sourceArmies, int targetArmies) const;
 	void execute() override;
 	void attackSimulation(Territory*, Territory*, Player*, int);
 

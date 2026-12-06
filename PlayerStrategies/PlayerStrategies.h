@@ -19,6 +19,8 @@ public:
     PlayerStrategy(const PlayerStrategy& other);
     PlayerStrategy& operator=(const PlayerStrategy& other);
     virtual ~PlayerStrategy();
+    // The caller owns the copy and can bind it to a different Player.
+    virtual PlayerStrategy* clone() const = 0;
 
     // Issues at most one order; returns false when the player is done this phase.
     virtual bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder) = 0;
@@ -46,12 +48,13 @@ public:
     HumanPlayerStrategy(Player* player);
     HumanPlayerStrategy(const HumanPlayerStrategy& other);
     HumanPlayerStrategy& operator=(const HumanPlayerStrategy& other);
-    ~HumanPlayerStrategy();
+    ~HumanPlayerStrategy() override;
+    PlayerStrategy* clone() const override;
 
-    bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder);
-    vector<Territory*> toAttack();
-    vector<Territory*> toDefend();
-    string getStrategyName() const;
+    bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder) override;
+    vector<Territory*> toAttack() override;
+    vector<Territory*> toDefend() override;
+    string getStrategyName() const override;
 };
 
 // Deploys on its strongest territory and keeps attacking enemies.
@@ -61,12 +64,13 @@ public:
     AggressivePlayerStrategy(Player* player);
     AggressivePlayerStrategy(const AggressivePlayerStrategy& other);
     AggressivePlayerStrategy& operator=(const AggressivePlayerStrategy& other);
-    ~AggressivePlayerStrategy();
+    ~AggressivePlayerStrategy() override;
+    PlayerStrategy* clone() const override;
 
-    bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder);
-    vector<Territory*> toAttack();
-    vector<Territory*> toDefend();
-    string getStrategyName() const;
+    bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder) override;
+    vector<Territory*> toAttack() override;
+    vector<Territory*> toDefend() override;
+    string getStrategyName() const override;
 };
 
 // Reinforces its weakest territories and never attacks.
@@ -76,12 +80,13 @@ public:
     BenevolentPlayerStrategy(Player* player);
     BenevolentPlayerStrategy(const BenevolentPlayerStrategy& other);
     BenevolentPlayerStrategy& operator=(const BenevolentPlayerStrategy& other);
-    ~BenevolentPlayerStrategy();
+    ~BenevolentPlayerStrategy() override;
+    PlayerStrategy* clone() const override;
 
-    bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder);
-    vector<Territory*> toAttack();
-    vector<Territory*> toDefend();
-    string getStrategyName() const;
+    bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder) override;
+    vector<Territory*> toAttack() override;
+    vector<Territory*> toDefend() override;
+    string getStrategyName() const override;
 };
 
 // Never issues orders; becomes Aggressive once attacked.
@@ -91,12 +96,13 @@ public:
     NeutralPlayerStrategy(Player* player);
     NeutralPlayerStrategy(const NeutralPlayerStrategy& other);
     NeutralPlayerStrategy& operator=(const NeutralPlayerStrategy& other);
-    ~NeutralPlayerStrategy();
+    ~NeutralPlayerStrategy() override;
+    PlayerStrategy* clone() const override;
 
-    bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder);
-    vector<Territory*> toAttack();
-    vector<Territory*> toDefend();
-    string getStrategyName() const;
+    bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder) override;
+    vector<Territory*> toAttack() override;
+    vector<Territory*> toDefend() override;
+    string getStrategyName() const override;
 };
 
 // Conquers every adjacent enemy territory once per turn.
@@ -106,12 +112,13 @@ public:
     CheaterPlayerStrategy(Player* player);
     CheaterPlayerStrategy(const CheaterPlayerStrategy& other);
     CheaterPlayerStrategy& operator=(const CheaterPlayerStrategy& other);
-    ~CheaterPlayerStrategy();
+    ~CheaterPlayerStrategy() override;
+    PlayerStrategy* clone() const override;
 
-    bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder);
-    vector<Territory*> toAttack();
-    vector<Territory*> toDefend();
-    string getStrategyName() const;
+    bool issueOrder(Deck* deck, int& armiesToDeploy, int& nextOrder) override;
+    vector<Territory*> toAttack() override;
+    vector<Territory*> toDefend() override;
+    string getStrategyName() const override;
 };
 
 #endif
