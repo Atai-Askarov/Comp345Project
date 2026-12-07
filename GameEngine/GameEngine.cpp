@@ -1152,11 +1152,19 @@ bool GameEngine::handleTournament(const TournamentParameters *params, std::strin
 
             for (const std::string &stratName : strategies)
             {
-                Player *p = new Player(stratName);
+                std::string displayName = stratName;
+                if (!displayName.empty())
+                {
+                    displayName[0] = static_cast<char>(
+                        std::toupper(static_cast<unsigned char>(displayName[0])));
+                }
+
+                Player *p = new Player(displayName);
                 p->setHand(new Hand());
                 p->setOrdersList(new OrdersList());
 
                 PlayerStrategy *strategy = createStrategy(stratName, p);
+
                 if (strategy == nullptr)
                 {
                     delete p->getHand();
