@@ -12,6 +12,7 @@
 
 #include <iomanip>
 #include "../PlayerStrategies/PlayerStrategies.h"
+#include "../CommandProcessing/CommandProcessing.h"
 
 namespace
 {
@@ -125,87 +126,6 @@ namespace
             }
         }
         return "";
-    }
-
-    // defines the parameters for a tournament run, including maps, strategies, number of games, and max turns
-    struct TournamentParams
-    {
-        std::vector<std::string> maps;
-        std::vector<std::string> strategies;
-        int games = 0;
-        int maxTurns = 0;
-    };
-
-    /**
-     * Tokenizes the validated tournament argument string (-M, -P, -G, -D)
-     * and populates a TournamentParams struct.
-     * Returns true if all required flags and values are present.
-     */
-    bool parseTournamentArgs(const std::string &args, TournamentParams &params)
-    {
-        std::istringstream iss(args); // reads argument string word by word and tracks the active flag
-        std::string token;
-        std::string currentFlag;
-
-        // Read space-separated tokens one by one
-        while (iss >> token)
-        {
-            // Strip trailing comma in case inputs are formatted like "Map1.map, Map2.map"
-            if (!token.empty() && token.back() == ',')
-            {
-                token.pop_back();
-            }
-            if (token.empty())
-            {
-                continue;
-            }
-
-            // Switch state whenever a flag is encountered
-            if (token == "-M" || token == "-P" || token == "-G" || token == "-D")
-            {
-                currentFlag = token;
-            }
-            else if (currentFlag == "-M")
-            {
-                params.maps.push_back(token);
-            }
-            else if (currentFlag == "-P")
-            {
-                params.strategies.push_back(token);
-            }
-            else if (currentFlag == "-G")
-            {
-                try
-                {
-                    params.games = std::stoi(token);
-                }
-                catch (...)
-                {
-                    return false;
-                }
-            }
-            else if (currentFlag == "-D")
-            {
-                try
-                {
-                    params.maxTurns = std::stoi(token);
-                }
-                catch (...)
-                {
-                    return false;
-                }
-            }
-            else
-            {
-                return false;
-            }
-        }
-
-        // Confirm every parameter group received valid data
-        return params.maps.size() >= 1 && params.maps.size() <= 5 &&
-               params.strategies.size() >= 2 && params.strategies.size() <= 4 &&
-               params.games >= 1 && params.games <= 5 &&
-               params.maxTurns >= 10 && params.maxTurns <= 50;
     }
 
 } // namespace
@@ -484,8 +404,6 @@ void GameEngine::copyFrom(const GameEngine &other)
         commandProcessor = nullptr;
         ownsCommandProcessor = false;
     }
-
-    tournamentReport = other.tournamentReport;
 }
 // updated for a2 pointers
 void GameEngine::clear()
@@ -517,7 +435,6 @@ void GameEngine::clear()
     }
     commandProcessor = nullptr;
     ownsCommandProcessor = false;
-    tournamentReport.clear();
 }
 
 // changes state and notifies logobserver
@@ -609,10 +526,6 @@ std::ostream &operator<<(std::ostream &out, const GameEngine &engine)
 /** Returns the log line describing the new state of the engine. */
 std::string GameEngine::stringToLog() const
 {
-    if (!tournamentReport.empty())
-    {
-        return tournamentReport;
-    }
     return "Game Engine New State: " + currentState->getName();
 }
 
@@ -924,7 +837,7 @@ void GameEngine::startupPhase()
         // HANDLE TOURNAMENT MODE
         else if (baseCmd == "tournament")
         {
-            success = handleTournament(arg, effect);
+            success = handleTournament(cmd->getTournamentParameters(), effect);
         }
 
         else
@@ -1164,37 +1077,42 @@ PlayerStrategy *GameEngine::createStrategy(const std::string &strategyName, Play
     {
         return new CheaterPlayerStrategy(player);
     }
-    return nullptr; // rejects Human or invalid strategies
+    return nullptr; // rejects human or invalid strategies
 }
 
 // Handles tournament mode by parsing the arguments, running multiple games on specified maps with different strategies, and recording the results in a summary table.
-bool GameEngine::handleTournament(const std::string &args, std::string &effectOut)
+// Uses CommandProcessor's pre-validated TournamentParameters to avoid redundant validation and parsing
+bool GameEngine::handleTournament(const TournamentParameters *params, std::string &effectOut)
 {
-    TournamentParams params;
-    if (!parseTournamentArgs(args, params))
+    if (params == nullptr)
     {
         effectOut = "Error: Invalid tournament parameters.";
         return false;
     }
 
-    // 2D results table indexed by [mapIndex][gameIndex]
-    std::vector<std::vector<std::string>> results(
-        params.maps.size(), std::vector<std::string>(params.games, "Draw"));
+    // Read pre-validated parameters directly from CommandProcessor's object
+    const std::vector<std::string> &maps = params->getMaps();
+    const std::vector<std::string> &strategies = params->getStrategies();
+    const int gamesPerMap = params->getGames();
+    const int maxTurns = params->getMaxTurns();
+
+    // iloggable results recorder and table formatter
+    TournamentResults results(*params);
 
     const CardType allTypes[] = {
         CardType::Bomb, CardType::Reinforcement, CardType::Blockade,
         CardType::Airlift, CardType::Diplomacy};
 
-    for (size_t m = 0; m < params.maps.size(); ++m)
+    for (size_t m = 0; m < maps.size(); ++m)
     {
-        std::string resolvedPath = resolveMapPath(params.maps[m]);
+        std::string resolvedPath = resolveMapPath(maps[m]);
         if (resolvedPath.empty())
         {
-            effectOut = "Error: Tournament map '" + params.maps[m] + "' not found.";
+            effectOut = "Error: Tournament map '" + maps[m] + "' not found.";
             return false;
         }
 
-        for (int g = 0; g < params.games; ++g)
+        for (int g = 0; g < gamesPerMap; ++g)
         {
             // Step 1: Reset static Orders state so prior game alliances/conquests do not leak
             Orders::resetGameState();
@@ -1208,13 +1126,13 @@ bool GameEngine::handleTournament(const std::string &args, std::string &effectOu
             }
             catch (const std::exception &ex)
             {
-                effectOut = "Error: Failed loading '" + params.maps[m] + "': " + ex.what();
+                effectOut = "Error: Failed loading '" + maps[m] + "': " + ex.what();
                 return false;
             }
             if (gameMap == nullptr || !gameMap->validate())
             {
                 delete gameMap;
-                effectOut = "Error: Tournament map '" + params.maps[m] + "' failed validation.";
+                effectOut = "Error: Tournament map '" + maps[m] + "' failed validation.";
                 return false;
             }
 
@@ -1232,7 +1150,7 @@ bool GameEngine::handleTournament(const std::string &args, std::string &effectOu
             std::vector<Player *> gamePlayers;
             bool strategyError = false;
 
-            for (const std::string &stratName : params.strategies)
+            for (const std::string &stratName : strategies)
             {
                 Player *p = new Player(stratName);
                 p->setHand(new Hand());
@@ -1253,11 +1171,11 @@ bool GameEngine::handleTournament(const std::string &args, std::string &effectOu
 
             if (strategyError)
             {
-                for (size_t i = 0; i < gamePlayers.size(); ++i)
+                for (Player *p : gamePlayers)
                 {
-                    delete gamePlayers[i]->getHand();
-                    delete gamePlayers[i]->getOrdersList();
-                    delete gamePlayers[i];
+                    delete p->getHand();
+                    delete p->getOrdersList();
+                    delete p;
                 }
                 delete gameDeck;
                 delete gameMap;
@@ -1287,18 +1205,18 @@ bool GameEngine::handleTournament(const std::string &args, std::string &effectOu
 
             // Step 6: Run bounded main game loop
             std::vector<Player *> activeParticipants = gamePlayers;
-            mainGameLoop(*gameMap, activeParticipants, gameDeck, params.maxTurns);
+            mainGameLoop(*gameMap, activeParticipants, gameDeck, maxTurns);
 
-            // Step 7: Record winning strategy or "Draw"
+            // Step 7: Record winning strategy or "Draw" in play order
             Player *winner = checkVictory(*gameMap, activeParticipants);
-            results[m][g] = (winner != nullptr) ? winner->getName() : "Draw";
+            results.recordResult(winner != nullptr ? winner->getName() : "Draw");
 
             // Step 8: Deallocate all per-game dynamic memory to avoid leaks
-            for (size_t i = 0; i < gamePlayers.size(); ++i)
+            for (Player *p : gamePlayers)
             {
-                delete gamePlayers[i]->getHand();
-                delete gamePlayers[i]->getOrdersList();
-                delete gamePlayers[i];
+                delete p->getHand();
+                delete p->getOrdersList();
+                delete p;
             }
             delete gameDeck;
             delete gameMap;
@@ -1306,41 +1224,9 @@ bool GameEngine::handleTournament(const std::string &args, std::string &effectOu
         }
     }
 
-    // Step 9: Format the tournament summary table and log it to gamelog.txt
-    std::ostringstream report;
-    report << "Tournament mode:\nM: ";
-    for (size_t i = 0; i < params.maps.size(); ++i)
-    {
-        report << params.maps[i] << (i + 1 < params.maps.size() ? ", " : "");
-    }
-    report << "\nP: ";
-    for (size_t i = 0; i < params.strategies.size(); ++i)
-    {
-        report << params.strategies[i] << (i + 1 < params.strategies.size() ? ", " : "");
-    }
-    report << "\nG: " << params.games << "\nD: " << params.maxTurns << "\nResults:\n";
-
-    report << std::left << std::setw(15) << "";
-    for (int g = 0; g < params.games; ++g)
-    {
-        report << std::setw(15) << ("Game " + std::to_string(g + 1));
-    }
-    report << "\n";
-
-    for (size_t m = 0; m < params.maps.size(); ++m)
-    {
-        report << std::left << std::setw(15) << params.maps[m];
-        for (int g = 0; g < params.games; ++g)
-        {
-            report << std::setw(15) << results[m][g];
-        }
-        report << "\n";
-    }
-
-    tournamentReport = report.str();
-    effectOut = tournamentReport;
-    notify(this); // Triggers LogObserver::update() -> stringToLog() writes table to gamelog.txt
-    tournamentReport.clear();
+    // Step 9: Save formatted table as command effect and notify LogObserver to write gamelog.txt
+    effectOut = results.stringToLog();
+    notify(&results);
 
     return true;
 }

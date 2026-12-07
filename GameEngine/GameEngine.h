@@ -11,6 +11,7 @@
 #include "../Player/Player.h"
 #include "../Cards/Cards.h"
 
+class TournamentParameters;
 class State;
 
 /**
@@ -174,7 +175,6 @@ public:
 private:
     std::vector<State *> states; // Every state of the game (owned)
     State *currentState;         // State the game is currently in (not owned separately)
-    std::string tournamentReport;
 
     // Select an existing phase state through the teammate's transition hook.
     void enterPlayState(const std::string &name);
@@ -203,7 +203,7 @@ private:
     bool handleValidateMap(std::string &effectOut);
     bool handleAddPlayer(const std::string &playerName, std::string &effectOut);
     bool handleGameStart(std::string &effectOut);
-    bool handleTournament(const std::string &args, std::string &effectOut);
+    bool handleTournament(const TournamentParameters *params, std::string &effectOut);
     PlayerStrategy *createStrategy(const std::string &strategyName, Player *player);
 };
 
